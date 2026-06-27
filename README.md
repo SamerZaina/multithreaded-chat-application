@@ -341,7 +341,7 @@ The server removes the client from all groups and informs the remaining users th
 
 ## Client Connection
 
-![Client](Images/client_connected.png)
+![Client](Images/client_connect.png)
 
 ---
 
@@ -353,7 +353,7 @@ The server removes the client from all groups and informs the remaining users th
 
 ## Online Users
 
-![Users](Images/online_users.png)
+![Users](Images/online_user.png)
 
 ---
 
@@ -395,7 +395,7 @@ The server removes the client from all groups and informs the remaining users th
 
 ## Help Menu
 
-![Help](Images/help_menu.png)
+![Help](Images/help_command.png)
 
 ---
 
