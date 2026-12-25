@@ -1,57 +1,95 @@
-
-import threading
+"""Terminal client for the TCP chat server."""
+import argparse
+import os
 import socket
-name = input("Name: ")
-ID = input("ID: ")
-#  Establish connection to the serve (TCP connection)
-client = socket.socket(socket.AF_INET,socket.SOCK_STREAM)
-client.connect(("127.0.0.1",11111)) # connect to the same IP , Port number of the server 
-BUFFERSIZE = 1024
+import sys
+import threading
+from pathlib import Path
 
-#  Handle incoming messages from the server 
-#Runs in an infinite loop to continuously check for incoming message
-# message = client.recv(BUFFERSIZE).decode("ascii"): Receives and decodes message from server
-# Handles server requests:
-# If server sends "Name": Client responds by sending their name
-# If server sends "ID": Client responds by sending their ID
-# Any other message: Prints it to the console (chat messages, notifications)
-# Exception handling: If an error occurs, closes the connection and breaks the loop
-def recieve_Data():
-    while True:
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import protocol  # noqa: E402
+
+
+def printable(text: str) -> str:
+    """Drop control characters so a peer cannot manipulate the terminal."""
+    return "".join(c for c in text if c.isprintable() or c in "\n\t")
+
+
+def read_file(path: str) -> str:
+    with open(path, "rb") as file:
+        data = file.read(protocol.MAX_FILE_BYTES + 1)
+    if len(data) > protocol.MAX_FILE_BYTES:
+        raise ValueError("file is larger than 64 KB")
+    return data.decode("utf-8")
+
+
+def build_message(line: str) -> dict:
+    """Turn a typed line into a protocol message.
+
+    Files are read here, on the sender's machine. The server only relays
+    their content and never opens a path on behalf of a client.
+    """
+    scope, target, body = "all", None, line.strip()
+    command, _, rest = body.partition(" ")
+    if command in ("to", "togroup") and ": " in rest:
+        target, body = (part.strip() for part in rest.split(": ", 1))
+        scope = "user" if command == "to" else "group"
+    if body.startswith("transferfile "):
+        path = body[len("transferfile "):].strip()
+        return {"type": "file", "scope": scope, "target": target,
+                "name": os.path.basename(path), "content": read_file(path)}
+    return {"type": "command", "text": line}
+
+
+def receive_loop(sock: socket.socket) -> None:
+    try:
+        while True:
+            print(printable(str(protocol.receive(sock).get("text", ""))))
+    except (OSError, protocol.ProtocolError):
+        print("Disconnected from the server. Press Enter to quit.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="TCP chat client")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=11111)
+    args = parser.parse_args()
+
+    name = input("Name: ").strip()
+    user_id = input("ID: ").strip()
+    try:
+        sock = socket.create_connection((args.host, args.port), timeout=10)
+    except OSError as error:
+        sys.exit(f"Could not connect: {error}")
+
+    with sock:
+        sock.sendall(protocol.encode(
+            {"type": "join", "name": name, "id": user_id}))
+        reply = protocol.receive(sock)
+        print(printable(str(reply.get("text", ""))))
+        if reply.get("type") != "welcome":
+            sys.exit(1)
+        sock.settimeout(None)
+
+        receiver = threading.Thread(target=receive_loop, args=(sock,),
+                                    daemon=True)
+        receiver.start()
         try:
-            message = client.recv(BUFFERSIZE).decode("ascii")
-            if message == "Name":
-                client.send(name.encode("ascii"))
-            elif message == "ID":
-                client.send(ID.encode("ascii"))
-            else:
-               print(message)
+            while receiver.is_alive():
+                line = input()
+                if not line.strip():
+                    continue
+                try:
+                    sock.sendall(protocol.encode(build_message(line)))
+                except (ValueError, protocol.ProtocolError) as error:
+                    print(f"Error: {error}")
+                except FileNotFoundError:
+                    print("Error: File does not exist")
+                if line.strip() == "exit":
+                    break
+        except (KeyboardInterrupt, EOFError, OSError):
+            pass
 
 
-        except:
-            print("An error has  occurred")
-            client.close()
-            break
-
-# Handle outgoing messages to the server
-# Runs in an infinite loop to continuously accept user input
-# input(""): Waits for user to type a message and press Enter
-# message = f'{name}: {input("")}': Formats the message with the user's name
-# Example: If name is "Alice" and user types "Hello", becomes "Alice: Hello"
-# client.send(message.encode("ascii")): Encodes and sends the message to the server
-# Exception handling: If an error occurs, closes the connection and breaks the loop
-def send_Data():
-    while True:
-        try:
-            message = f'{name}: {input("")}'
-            client.send(message.encode("ascii"))
-        except:
-            print("An error has  occurred")
-            client.close()
-            break
-
-# Thread Creation and Execution
-receiving_thread = threading.Thread(target=recieve_Data)
-receiving_thread.start() # Launches both threads to run concurrently
-Sending_thread = threading.Thread(target=send_Data)
-Sending_thread.start()
+if __name__ == "__main__":
+    main()

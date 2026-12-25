@@ -18,6 +18,8 @@ The server handles multiple concurrent client connections using threads, making 
 
 - Multi-threaded TCP Server
 - Multiple Client Connections
+- Length-prefixed JSON protocol, with full Arabic/UTF-8 support
+- Automated tests and CI
 - Public Chat (Broadcast Messaging)
 - Private Messaging
 - Group Creation
@@ -25,9 +27,9 @@ The server handles multiple concurrent client connections using threads, making 
 - Display Online Users
 - Display User Groups
 - Display Group Members
-- Text File Transfer
+- Text file sharing (UTF-8, up to 64 KB)
 - Built-in Help Menu
-- Client Authentication using Name and ID
+- Unique name and 9-digit ID per connected user
 - Graceful Client Disconnection
 
 ---
@@ -46,6 +48,10 @@ The server handles multiple concurrent client connections using threads, making 
 ```text
 Multithreaded-Chat-Application/
 │
+├── protocol.py        # message framing shared by both sides
+├── tests/
+│   └── test_chat.py
+│
 ├── Client/
 │   └── client.py
 │
@@ -54,16 +60,16 @@ Multithreaded-Chat-Application/
 │
 ├── Images/
 │   ├── server_start.png
-│   ├── client_connected.png
+│   ├── client_connect.png
 │   ├── broadcast_chat.png
-│   ├── online_users.png
+│   ├── online_user.png
 │   ├── private_chat.png
 │   ├── group_created.png
 │   ├── group_chat.png
 │   ├── show_groups.png
 │   ├── group_members.png
 │   ├── file_transfer.png
-│   ├── help_menu.png
+│   ├── help_command.png
 │   └── client_disconnect.png
 │
 ├── README.md
@@ -75,16 +81,8 @@ Multithreaded-Chat-Application/
 
 ## Requirements
 
-- Python 3.x
-- No external libraries are required.
-
-The project uses only Python's standard libraries:
-
-```python
-socket
-threading
-os.path
-```
+- Python 3.9 or newer
+- No external libraries
 
 ---
 
@@ -96,7 +94,7 @@ Open a terminal and navigate to the **Server** folder.
 
 ```bash
 cd Server
-python server.py
+python server.py            # options: --host, --port
 ```
 
 Expected output:
@@ -113,7 +111,7 @@ Open another terminal.
 
 ```bash
 cd Client
-python client.py
+python client.py            # options: --host, --port
 ```
 
 Enter:
@@ -297,27 +295,14 @@ Name: Bob    ID: 987654321
 
 ## File Transfer
 
-Create a text file named:
-
-```text
-sample.txt
-```
-
-Example content:
-
-```text
-Hello everyone.
-Networking Project.
-Python Socket Programming.
-```
-
-Send the file:
-
 ```text
 transferfile sample.txt
+to Bob: transferfile sample.txt
+togroup Team: transferfile sample.txt
 ```
 
-The file is broadcast line-by-line to all connected clients.
+The client reads the file on the sender's machine and sends its content.
+The server only relays it and never opens a path on behalf of a client.
 
 ---
 
@@ -407,19 +392,29 @@ The server removes the client from all groups and informs the remaining users th
 
 # System Architecture
 
-```
-                  +---------------------+
-                  |       Server        |
-                  |  Multi-threaded TCP |
-                  +----------+----------+
-                             |
-         ---------------------------------------------
-         |                   |                       |
-     Client 1            Client 2              Client N
-      (Alice)             (Bob)                (...)
+```text
+Client (Alice) ──┐
+Client (Bob)   ──┼── TCP ──> Server: one reader and one writer thread per client
+Client (...)   ──┘           shared users and groups guarded by a lock
 ```
 
-The server listens for incoming TCP connections and creates a dedicated thread for each connected client, enabling simultaneous communication among all users.
+Every message on the wire is a 4-byte length followed by a UTF-8 JSON object
+(see `protocol.py`).
+
+---
+
+# Running the Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+---
+
+# Security Notes
+
+This is a learning project. Traffic is **not encrypted** and the ID is not a
+password, so keep the server on `127.0.0.1` or a network you trust.
 
 ---
 
